@@ -1,0 +1,116 @@
+name: Q3b.2 dyld_shared_cache (iPadOS 18.6.2)
+
+# Отдельный workflow Q3b.2. Не связан с Q1.1 (xnu.yml) и не изменяет его.
+# Правила: без секретов, без запуска содержимого IPSW, SHA-256 на входе и выходе,
+# IPSW не выгружается как артефакт, время и срок хранения ограничены.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_cache:
+        description: "Выгрузить сам dyld cache как артефакт (нужна большая квота)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: q3b-dyld-extract
+  cancel-in-progress: false
+
+env:
+  IPSW_URL: "https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-21536/68DBDA94-C958-4B7B-9579-B212B29D29B3/iPad_Fall_2021_18.6.2_22G100_Restore.ipsw"
+  IPSW_SHA256: "afa474bca4c3eee7ce4ae5049c3e1f3de0ee67429d38eb3bda966ddf737e8f4b"
+  IPSW_SIZE: "8719133968"
+  IPSW_LABEL: "iPadOS 18.6.2 22G100, iPad14,1 (iPad mini 6)"
+  IPSW_TOOL: "github.com/blacktop/ipsw@v3.1.758"
+
+jobs:
+  extract:
+    name: extract dyld_shared_cache_arm64e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Версии окружения
+        run: |
+          set -euo pipefail
+          { echo "runner: $(uname -a)"; echo "image: $ImageOS $ImageVersion"; } | tee versions.txt
+
+      - name: Установить ipsw
+        run: |
+          set -euo pipefail
+          go install "$IPSW_TOOL"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Зафиксировать версии инструментов
+        run: |
+          set -euo pipefail
+          { echo "ipsw: $IPSW_TOOL"; ipsw version; go version; } | tee -a versions.txt
+
+      - name: Скачать IPSW, проверить размер и SHA-256
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-delay 10 --retry-all-errors -C - -o ipsw.zip "$IPSW_URL"
+          actual_size=$(stat -c %s ipsw.zip)
+          echo "size: $actual_size (expected $IPSW_SIZE)"
+          test "$actual_size" = "$IPSW_SIZE"
+          echo "$IPSW_SHA256  ipsw.zip" | sha256sum -c -
+
+      - name: Извлечь dyld_shared_cache (arm64e)
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          ipsw extract --dyld --dyld-arch arm64e -o out ipsw.zip
+          find out -type f -printf '%P\t%s\n' | sort | tee files.tsv
+
+      - name: Контрольные суммы извлечённого
+        run: |
+          set -euo pipefail
+          ( cd out && find . -type f -print0 | sort -z | xargs -0 sha256sum ) > sha256sums.txt
+          wc -l sha256sums.txt
+          du -sb out | tee total-size.txt
+
+      - name: Метаданные dyld (содержимое IPSW не запускается)
+        run: |
+          set -euo pipefail
+          main=$(find out -type f -name 'dyld_shared_cache_arm64e' | head -n 1)
+          test -n "$main"
+          echo "main cache: $main" | tee main-cache.txt
+          ipsw dyld info "$main" > dyld-info.txt 2>&1 || true
+          ipsw dyld image "$main" > dyld-images.txt 2>&1 || true
+          ipsw dyld slide "$main" > dyld-slide.txt 2>&1 || true
+          wc -l dyld-info.txt dyld-images.txt dyld-slide.txt
+
+      - name: Удалить IPSW до выгрузки артефактов
+        run: rm -f ipsw.zip
+
+      - name: Артефакт: метаданные и суммы
+        uses: actions/upload-artifact@v4
+        with:
+          name: q3b-dyld-metadata-${{ github.run_id }}
+          path: |
+            versions.txt
+            files.tsv
+            sha256sums.txt
+            total-size.txt
+            main-cache.txt
+            dyld-info.txt
+            dyld-images.txt
+            dyld-slide.txt
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Артефакт: сам cache (опционально, может не влезть в квоту)
+        if: ${{ inputs.upload_cache }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: q3b-dyld-cache-${{ github.run_id }}
+          path: out/
+          compression-level: 0
+          retention-days: 5
+
+      - name: Итог
+        if: always()
+        run: |
+          { echo "### Q3b.2 dyld extract"; echo; echo "- $IPSW_LABEL"; echo "- IPSW sha256: $IPSW_SHA256"; cat total-size.txt 2>/dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
