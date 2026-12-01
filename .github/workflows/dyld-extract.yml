@@ -55,6 +55,13 @@ jobs:
           set -euo pipefail
           { echo "ipsw: $IPSW_TOOL_VERSION"; ipsw version; } | tee -a versions.txt
 
+      - name: Установить apfs-fuse
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apfs-fuse
+          command -v apfs-fuse
+
       - name: Скачать IPSW, проверить размер и SHA-256
         run: |
           set -euo pipefail
