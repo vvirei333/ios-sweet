@@ -23,7 +23,9 @@ env:
   IPSW_SHA256: "afa474bca4c3eee7ce4ae5049c3e1f3de0ee67429d38eb3bda966ddf737e8f4b"
   IPSW_SIZE: "8719133968"
   IPSW_LABEL: "iPadOS 18.6.2 22G100, iPad14,1 (iPad mini 6)"
-  IPSW_TOOL: "github.com/blacktop/ipsw/v3@v3.1.758"
+  IPSW_TOOL_VERSION: "v3.1.758"
+  IPSW_TOOL_URL: "https://github.com/blacktop/ipsw/releases/download/v3.1.758/ipsw_3.1.758_linux_x86_64.tar.gz"
+  IPSW_TOOL_SHA256: "e093ace2423bfb1f3274915014c7042d2ed194b48e97dfbe60460bb10563386f"
 
 jobs:
   extract:
@@ -36,16 +38,22 @@ jobs:
           set -euo pipefail
           { echo "runner: $(uname -a)"; echo "image: $ImageOS $ImageVersion"; } | tee versions.txt
 
-      - name: Установить ipsw
+      - name: Установить ipsw (пин версии + проверка SHA-256)
         run: |
           set -euo pipefail
-          go install "$IPSW_TOOL"
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          curl -fL --retry 5 --retry-delay 5 -o ipsw.tar.gz "$IPSW_TOOL_URL"
+          echo "$IPSW_TOOL_SHA256  ipsw.tar.gz" | sha256sum -c -
+          mkdir -p tools
+          tar -xzf ipsw.tar.gz -C tools
+          bin=$(find tools -type f -name ipsw | head -n 1)
+          test -n "$bin"
+          chmod +x "$bin"
+          echo "$(dirname "$bin")" >> "$GITHUB_PATH"
 
       - name: Зафиксировать версии инструментов
         run: |
           set -euo pipefail
-          { echo "ipsw: $IPSW_TOOL"; ipsw version; go version; } | tee -a versions.txt
+          { echo "ipsw: $IPSW_TOOL_VERSION"; ipsw version; } | tee -a versions.txt
 
       - name: Скачать IPSW, проверить размер и SHA-256
         run: |
