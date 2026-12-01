@@ -47,3 +47,24 @@ gh workflow run xnu.yml -R <owner>/ios-sweet --ref kirby-q1.1 \
 ```
 
 Артефакты скачиваются `gh run download <run-id> -n xnu-kernel`.
+
+## Разрешённое изменение Q1.1 (2026-12-02)
+
+Решение владельца: `macos-14` выведен, разрешён `macos-15` + патч `0167`.
+
+| Элемент | Значение |
+|---|---|
+| Runner | `macos-15` (изменён только `runs-on`) |
+| Исходный workflow | сохранён байт-в-байт: `kirby/archive/xnu.github-workflow.ios-sweet-45263be.yml`, SHA256 `f25fdb24d19d65a9ad1b9d3848b77f6edbf80d695b5b72581ea8594ab634546b` |
+| Патч | `xnu/patches/0167-apollo-iorpc-kernelcontent-xcode16.patch` |
+| Источник патча | `aTechGeekDev/ios-apollo` @ `1f75f381e31da96de537653fbac2252d2eb80418`, файл `xnu/patches/0167-...` |
+| SHA256 патча | `a9cfa2791a381b5392a41dcd842a9b91d32625d14d7bc7fe4c503ddd2a597b6d` (байт-в-байт копия) |
+| Что меняет | `iokit/IOKit/IORPC.h`: поле `IORPCMessage *kernelContent` под `#ifdef KERNEL`; `iokit/Kernel/IOUserServer.cpp`: `rpc.kernelContent = NULL` |
+| Зачем | `iig` Xcode 16 генерирует код, читающий это поле; без него сборка на `macos-15` не сходится с ABI XNU 8796 |
+
+**Граница:** это совместимость старого XNU с новым генератором `iig`, а не часть порта на Qualcomm.
+В ветку 11215 не переносится: там Xcode 16 штатный (см. `docs/REFERENCE_LANDSCAPE.md`).
+
+Проверка на чистом дереве: `xnu-8796.141.3`, staged-скрипты, затем `81/81` патчей серии и `0167` —
+`git apply --check` = 0. Локально staged-скрипты `0019`/`0026` доходят до копирования исходников и падают
+на `xcrun` (его нет на Windows); в CI `xcrun` есть, поэтому там они проходят целиком.
