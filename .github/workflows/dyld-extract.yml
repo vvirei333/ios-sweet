@@ -84,7 +84,7 @@ jobs:
       - name: Удалить IPSW до выгрузки артефактов
         run: rm -f ipsw.zip
 
-      - name: Артефакт: метаданные и суммы
+      - name: Артефакт с метаданными и суммами
         uses: actions/upload-artifact@v4
         with:
           name: q3b-dyld-metadata-${{ github.run_id }}
@@ -100,7 +100,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      - name: Артефакт: сам cache (опционально, может не влезть в квоту)
+      - name: Артефакт с самим cache (опционально, может не влезть в квоту)
         if: ${{ inputs.upload_cache }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
