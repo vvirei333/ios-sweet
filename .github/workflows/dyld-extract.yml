@@ -7,6 +7,22 @@ name: Q3b.2 dyld_shared_cache (iPadOS 18.6.2)
 on:
   workflow_dispatch:
     inputs:
+      ipsw_url:
+        description: "URL IPSW"
+        type: string
+        default: "https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-21536/68DBDA94-C958-4B7B-9579-B212B29D29B3/iPad_Fall_2021_18.6.2_22G100_Restore.ipsw"
+      ipsw_sha256:
+        description: "SHA-256 IPSW"
+        type: string
+        default: "afa474bca4c3eee7ce4ae5049c3e1f3de0ee67429d38eb3bda966ddf737e8f4b"
+      ipsw_size:
+        description: "Размер IPSW в байтах"
+        type: string
+        default: "8719133968"
+      label:
+        description: "Метка сборки (для имён файлов и отчёта)"
+        type: string
+        default: "18.6.2 22G100 iPad14,1"
       upload_cache:
         description: "Выгрузить сам dyld cache как артефакт (нужна большая квота)"
         type: boolean
@@ -19,10 +35,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IPSW_URL: "https://updates.cdn-apple.com/2025SummerFCS/fullrestores/093-21536/68DBDA94-C958-4B7B-9579-B212B29D29B3/iPad_Fall_2021_18.6.2_22G100_Restore.ipsw"
-  IPSW_SHA256: "afa474bca4c3eee7ce4ae5049c3e1f3de0ee67429d38eb3bda966ddf737e8f4b"
-  IPSW_SIZE: "8719133968"
-  IPSW_LABEL: "iPadOS 18.6.2 22G100, iPad14,1 (iPad mini 6)"
+  IPSW_URL: ${{ inputs.ipsw_url }}
+  IPSW_SHA256: ${{ inputs.ipsw_sha256 }}
+  IPSW_SIZE: ${{ inputs.ipsw_size }}
+  IPSW_LABEL: ${{ inputs.label }}
   IPSW_TOOL_VERSION: "v3.1.758"
   IPSW_TOOL_URL: "https://github.com/blacktop/ipsw/releases/download/v3.1.758/ipsw_3.1.758_linux_x86_64.tar.gz"
   IPSW_TOOL_SHA256: "e093ace2423bfb1f3274915014c7042d2ed194b48e97dfbe60460bb10563386f"
