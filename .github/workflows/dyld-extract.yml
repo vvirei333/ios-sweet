@@ -127,6 +127,10 @@ jobs:
           ipsw dyld slide "$main" 2>&1 | head -c 2000000 > dyld-slide-head.txt || true
           wc -l dyld-info.txt dyld-images.txt dyld-slide-head.txt
 
+      - name: Записать метку сборки
+        run: |
+          { echo "label: $IPSW_LABEL"; echo "ipsw sha256: $IPSW_SHA256"; echo "ipsw size: $IPSW_SIZE"; } | tee label.txt
+
       - name: Удалить IPSW до выгрузки артефактов
         run: rm -f ipsw.zip
 
@@ -136,6 +140,7 @@ jobs:
           name: q3b-dyld-metadata-${{ github.run_id }}
           path: |
             versions.txt
+            label.txt
             files.tsv
             sha256sums.txt
             total-size.txt
