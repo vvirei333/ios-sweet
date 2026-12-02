@@ -107,8 +107,9 @@ jobs:
           echo "main cache: $main" | tee main-cache.txt
           ipsw dyld info "$main" > dyld-info.txt 2>&1 || true
           ipsw dyld image "$main" > dyld-images.txt 2>&1 || true
-          ipsw dyld slide "$main" > dyld-slide.txt 2>&1 || true
-          wc -l dyld-info.txt dyld-images.txt dyld-slide.txt
+          # дамп слайдов огромный (гигабайты) — сохраняем только начало
+          ipsw dyld slide "$main" 2>&1 | head -c 2000000 > dyld-slide-head.txt || true
+          wc -l dyld-info.txt dyld-images.txt dyld-slide-head.txt
 
       - name: Удалить IPSW до выгрузки артефактов
         run: rm -f ipsw.zip
@@ -125,7 +126,7 @@ jobs:
             main-cache.txt
             dyld-info.txt
             dyld-images.txt
-            dyld-slide.txt
+            dyld-slide-head.txt
           retention-days: 7
           if-no-files-found: error
 
