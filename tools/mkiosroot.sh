@@ -22,21 +22,6 @@ set -euo pipefail
 os=$(realpath "$1") sysos=$(realpath "$2") appos=$(realpath "$3") out=$4 size=${5:-16G}
 [[ ! -e $out ]] || { echo "refusing to overwrite $out" >&2; exit 1; }
 
-# Pre-flight tool check
-missing_tools=()
-for tool in apfs-fuse mkfs.hfsplus rsync; do
-	command -v "$tool" >/dev/null 2>&1 || missing_tools+=("$tool")
-done
-
-if [[ ${#missing_tools[@]} -gt 0 ]]; then
-	echo "Error: missing required host utilities: ${missing_tools[*]}" >&2
-	echo "  Install instructions:" >&2
-	echo "    Arch Linux:    sudo pacman -S apfs-fuse hfsprogs rsync" >&2
-	echo "    Ubuntu/Debian: sudo apt install apfs-fuse hfsprogs rsync" >&2
-	echo "    Fedora:        sudo dnf install apfs-fuse hfsplus-tools rsync" >&2
-	exit 1
-fi
-
 work=$(mktemp -d)
 mounts=()
 cleanup() {
@@ -67,9 +52,10 @@ apfs_mount() {
 	sudo "$(command -v apfs-fuse)" "$work/$2.dmg" "$work/$2"
 	mounts+=("$work/$2")
 }
-apfs_mount "$os" os
-apfs_mount "$sysos" sysos
-apfs_mount "$appos" appos
+osroot=$os sysroot=$sysos approot=$appos
+if [[ ! -d $osroot ]]; then apfs_mount "$osroot" os; osroot=$work/os/root; fi
+if [[ ! -d $sysroot ]]; then apfs_mount "$sysroot" sysos; sysroot=$work/sysos/root; fi
+if [[ ! -d $approot ]]; then apfs_mount "$approot" appos; approot=$work/appos/root; fi
 
 truncate -s "$size" "$out"
 mkfs.hfsplus -s -J -v iOSRoot "$out"
@@ -80,11 +66,24 @@ mounts=("$work/root" "${mounts[@]}")
 copy() {
 	echo "copying $1 -> ${2#"$work/root"}"
 	sudo mkdir -p "$2"
-	sudo rsync -aH --numeric-ids "$1/" "$2/"
+	# Newer rsync (3.4+) tries chmod on symlinks, which Linux cannot do (EOPNOTSUPP)
+	# and reports exit 23. Accept 23 only when every error is that one.
+	local log rc=0
+	log=$(mktemp)
+	sudo rsync -aH --numeric-ids --exclude='/.done' "$1/" "$2/" 2> >(tee "$log" >&2) || rc=$?
+	sleep 1	# let tee flush
+	# (rsync's own closing "some files/attrs were not transferred (code 23)" line is expected too)
+	if [[ $rc == 23 ]] && ! grep -v -e 'failed to set permissions on .*Operation not supported (95)' \
+	    -e 'some files/attrs were not transferred (see previous errors) (code 23)' "$log" | grep -q .; then
+		echo "rsync: $(wc -l < "$log") symlink permission warnings ignored"
+		rc=0
+	fi
+	rm -f "$log"
+	return $rc
 }
-copy "$work/os/root" "$work/root"
-copy "$work/sysos/root" "$work/root/private/preboot/Cryptexes/OS"
-copy "$work/appos/root" "$work/root/private/preboot/Cryptexes/App"
+copy "$osroot" "$work/root"
+copy "$sysroot" "$work/root/private/preboot/Cryptexes/OS"
+copy "$approot" "$work/root/private/preboot/Cryptexes/App"
 
 # Shared cache where dyld looks at ignition level 1: hard links, no extra space.
 dsc=private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld
@@ -131,5 +130,7 @@ df -h "$work/root"
 sudo umount "$work/root"
 # Linux hfsplus decomposes some non-ASCII names (localized Shortcuts examples)
 # differently from Apple's tables; let fsck_hfs rewrite them, then verify.
-fsck.hfsplus -f -y "$out" | grep -v 'Illegal name' || true
-fsck.hfsplus -f -n "$out"
+# One -y pass is not always enough, and hfsprogs 540.1 keeps flagging the header: lib-fsck handles both.
+img=$out
+. "$(dirname "$0")/../build-rain/lib-fsck.sh"
+fsck_clean

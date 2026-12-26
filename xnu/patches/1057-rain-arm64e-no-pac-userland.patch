@@ -1,0 +1,44 @@
+diff --git a/bsd/dev/arm/kern_machdep.c b/bsd/dev/arm/kern_machdep.c
+index 336b1cc..f8bba2d 100644
+--- a/bsd/dev/arm/kern_machdep.c
++++ b/bsd/dev/arm/kern_machdep.c
+@@ -85,6 +85,17 @@ grade_binary(cpu_type_t exectype, cpu_subtype_t execsubtype, cpu_subtype_t execf
+ 		switch (hostsubtype) {
+ 		case CPU_SUBTYPE_ARM64_V8:
+ 			switch (execsubtype) {
++			case CPU_SUBTYPE_ARM64E:
++#if defined(ARM64_BOARD_CONFIG_SWEET) && !__has_feature(ptrauth_calls)
++				/*
++				 * SWEET CPUs have no pointer-authentication hardware. Accept
++				 * versioned arm64e userland and tell dyld to use its PAC-off ABI.
++				 */
++				if (execfeatures & CPU_SUBTYPE_PTRAUTH_ABI) {
++					return 8;
++				}
++#endif
++				break;
+ 			case CPU_SUBTYPE_ARM64_V8:
+ 				return 10;
+ 			case CPU_SUBTYPE_ARM64_ALL:
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index f41b75b..a08243d 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -6088,6 +6088,17 @@ exec_add_apple_strings(struct image_params *imgp,
+ 
+ 		imgp->ip_applec++;
+ 	}
++#if defined(ARM64_BOARD_CONFIG_SWEET) && !__has_feature(ptrauth_calls)
++	/* arm64e binaries on this no-PAC ARMv8 target must use dyld's PAC-off ABI. */
++	if ((imgp->ip_origcpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E &&
++	    cpu_subtype() == CPU_SUBTYPE_ARM64_V8) {
++		error = exec_add_user_string(imgp, CAST_USER_ADDR_T("ptrauth_disabled=1"), UIO_SYSSPACE, FALSE);
++		if (error) {
++			goto bad;
++		}
++		imgp->ip_applec++;
++	}
++#endif
+ #if __has_feature(ptrauth_calls)
+ 	if (is_arm64e_running_as_arm64(imgp)) {
+ 		error = exec_add_user_string(imgp, CAST_USER_ADDR_T(PTRAUTH_DISABLED_FLAG), UIO_SYSSPACE, FALSE);
